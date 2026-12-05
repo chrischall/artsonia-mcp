@@ -15,7 +15,7 @@ Two transport modes, selected by `ARTSONIA_TRANSPORT`:
 
 `src/auth.ts` owns the username/password login and the cookie session. It delegates the single-flight login + invalidate/re-login + one-replay-on-expiry to the shared `CookieSessionManager` from `@chrischall/mcp-utils/session`, typed over `ArtsoniaResponse` so the custom transport's response flows through `withSession()` untouched.
 
-- **Env vars:** `ARTSONIA_USERNAME` + `ARTSONIA_PASSWORD` (required in direct mode), `ARTSONIA_TRANSPORT` (`fetch` default | `fetchproxy`), `ARTSONIA_WS_PORT` (fetchproxy WebSocket port override; default `37149` — a shared fleet port, do NOT change), `ARTSONIA_INLINE_DOWNLOADS` (`1`/`true`/`yes`/`on` ⇒ inline image downloads; unset/false ⇒ disk, except on a hosted deployment, which is always inline — see "Download I/O" below), `ARTSONIA_OUTPUT_DIR` (folders the disk IO may write `dest` into; default `~/Downloads` + `~/Pictures` — `downloadRoots()` in `make-download-io.ts`; its `$MCP_DATA_DIR/downloads` branch is no longer reached, since a hosted deployment never gets the disk IO), `ARTSONIA_SESSION_CACHE` (`false` disables the on-disk session cache; default on, direct mode only) and `ARTSONIA_SESSION_FILE` (override the cache path; defaults to `$MCP_DATA_DIR/.artsonia-mcp/session-<user>.json`, one file PER USER so `createDirectClient` callers do not clobber each other).
+- **Env vars:** `ARTSONIA_USERNAME` + `ARTSONIA_PASSWORD` (required in direct mode), `ARTSONIA_TRANSPORT` (`fetch` default | `fetchproxy`), `ARTSONIA_WS_PORT` (fetchproxy WebSocket port override; unset ⇒ the bridge's own default, `FETCHPROXY_WS_PORT` or `37149`), `ARTSONIA_INLINE_DOWNLOADS` (`1`/`true`/`yes`/`on` ⇒ inline image downloads; unset/false ⇒ disk, except on a hosted deployment, which is always inline — see "Download I/O" below), `ARTSONIA_OUTPUT_DIR` (folders the disk IO may write `dest` into; default `~/Downloads` + `~/Pictures` — `downloadRoots()` in `make-download-io.ts`; its `$MCP_DATA_DIR/downloads` branch is no longer reached, since a hosted deployment never gets the disk IO), `ARTSONIA_SESSION_CACHE` (`false` disables the on-disk session cache; default on, direct mode only) and `ARTSONIA_SESSION_FILE` (override the cache path; defaults to `$MCP_DATA_DIR/.artsonia-mcp/session-<user>.json`, one file PER USER so `createDirectClient` callers do not clobber each other).
 - **Deferred config error:** the `client` is a module singleton constructed in `src/client.ts` (NOT `index.ts`), so the server boots and answers the host's install-time `tools/list` probe even with no creds. The missing-creds error is cached as a *permanent* error (`CONFIG_ERROR_MARKER`) and only surfaces on the first tool call — every later `ensure()` rethrows it rather than retrying a login that can never succeed.
 - **Login success marker:** `doLogin()` POSTs `Username`/`Password`/`TargetUrl=/members/`/`Action=login` with `redirect: 'manual'` and treats a 301/302 whose `Location` is NOT `login.asp` (plus a non-empty cookie jar) as success. Magic-link-only accounts are unsupported.
 - **Expiry heuristic (`looksUnauthenticated`):** Artsonia expires by redirecting/rendering back to the login page (NOT a 401). Detected from the final URL, a manual 3xx `Location` pointing at `login.asp`, or the login *form structure* rendered in place (`<form action="…login.asp">` plus a `name="Password"` field), via the shared structural `looksLikeLoginPage` from `@chrischall/mcp-utils/session` (no status code counts by itself). Never from body prose — artwork pages carry user-generated text (fan comments, titles), and a comment saying "You need to log in" must not force a re-login or a false bad-credentials error.
@@ -33,8 +33,8 @@ src/
   client.ts               # ArtsoniaClient: fetchHtml() (GET) / write() (POST). Owns the two-mode split + dotenv load + client/AuthManager singleton
   auth.ts                 # AuthManager: username/password login + looksUnauthenticated(); delegates session lifecycle to CookieSessionManager; jar is the shared CookieJar from @chrischall/mcp-utils (absorb()/header(); deletion = Max-Age<=0 or pre-2000 Expires)
   transport.ts            # ArtsoniaRequest/Response/Transport types, ARTSONIA_ORIGIN, makeTransport() (picks fetch vs fetchproxy by env)
-  transport-fetch.ts      # FetchArtsoniaTransport: default Node fetch; manual redirect on login POST, follow on reads; 30s timeout
-  transport-fetchproxy.ts # FetchproxyArtsoniaTransport: usesBrowserSession=true; thin adapter over createFetchproxyTransport (@chrischall/mcp-utils/fetchproxy), lazy-imported + memoized one-time start on the shared port
+  transport-fetch.ts      # FetchArtsoniaTransport: default Node fetch via fetchBounded (30s timeout covering the body, call cancellation); manual redirect on login POST, follow on reads
+  transport-fetchproxy.ts # FetchproxyArtsoniaTransport: usesBrowserSession=true; thin adapter over createFetchproxyTransport (@chrischall/mcp-utils/fetchproxy), lazy-imported + memoized one-time start; port from readPortEnv('ARTSONIA_WS_PORT'), undefined when unset
   parse.ts                # node-html-parser scrapers: parseStudents, parseNotifications, parsePortfolio, parseArtwork, parseFans, parseFeedback, parseAwards, parseProfile + artworkImageUrl()
   version.ts              # VERSION constant (x-release-please-version marker)
   tools/
@@ -50,7 +50,7 @@ src/
     make-download-io.ts   # makeDownloadIO(env): env-driven IO selector (ARTSONIA_INLINE_DOWNLOADS, or isHostedEnv) — the sibling of make-transport.ts
     embed.ts              # embedJpegMetadata(): EXIF (piexif-ts) + hand-rolled IPTC APP13; lazily imported by download.ts
     writes.ts             # artsonia_post_comment, artsonia_invite_fan, artsonia_set_notifications + parseProfileForm()
-    hints.ts              # schoolMeta(): the `_meta.mint` context-group hint every tool but the healthcheck carries (group `school`; tests/tools/mint-hints.test.ts)
+    hints.ts              # schoolMeta = mintMeta('school') from @chrischall/mcp-utils/mint: the `_meta.mint` context-group hint every tool but the healthcheck carries (group `school`; tests/tools/mint-hints.test.ts)
     student-directory.ts  # loadStudentDirectory(): lists the followed students ONCE at start (≤ 5 s, null on failure) for the canonical feedback read's `artist_id` enum
 ```
 
@@ -114,29 +114,9 @@ Notable args:
 - **Lazy fetchproxy import.** The fetchproxy stack is reached only via a lazy `import('@chrischall/mcp-utils/fetchproxy')` inside the fetchproxy transport (and `import type` elsewhere, erased at build). The bundled `.mcpb` externalizes BOTH `@fetchproxy/server` and the `@chrischall/mcp-utils/fetchproxy` subpath — the subpath eagerly imports `@fetchproxy/server`, so bundling it would hoist that import to the bundle's top level and crash the server at load in the default `fetch` transport.
 - **Comment-item markup is UNVERIFIED** (see note in `parse.ts`): 0-comment pages show no comment elements, so the `.comment` selector degrades to `[]` without throwing but hasn't been confirmed against an artwork that has comments.
 
-## Versioning
+## Versioning and publishing
 
-Versioning is automated by **release-please** (`.github/workflows/release-please.yml`, `release-please-config.json`, `.release-please-manifest.json`). On every push to `main` it scans Conventional-Commit messages and opens/updates a `chore(main): release X.Y.Z` PR that bumps every registered file. Merging that release PR creates the `v<VERSION>` tag + GitHub Release, and the `publish` job packs `.mcpb` + `.skill`, publishes to npm (with provenance), the MCP Registry, and ClawHub.
-
-The version string (currently `0.6.0`) is mirrored across these files — release-please owns all of them via `extra-files`; **do NOT bump manually**:
-
-- `package.json` (`version`) + `package-lock.json`
-- `src/version.ts` (`VERSION`, the `x-release-please-version` marker)
-- `manifest.json` (`$.version`)
-- `server.json` (`$.version` AND `$.packages[*].version`)
-- `.claude-plugin/plugin.json` (`$.version`)
-- `.claude-plugin/marketplace.json` (`$.plugins[*].version` AND `$.metadata.version`)
-- `.release-please-manifest.json`
-
-`tests/` includes a version-sync test asserting `src/version.ts` equals `package.json`.
-
-## Publishing constraints
-
-The MCP Registry's [server.schema.json](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) caps `server.json`'s `description` at **100 characters**. Values over that fail `mcp-publisher publish` with HTTP 422. Sanity-check before committing a description change:
-
-```bash
-jq -r '.description | length' server.json
-```
+release-please owns every version-bearing file, and the publish constraints (the `server.json` 100-char description limit, the version-carrying files list, never hand-bumping) are in [`chrischall/workflows` `docs/fleet-conventions.md`](https://github.com/chrischall/workflows/blob/main/docs/fleet-conventions.md). `tests/packaging.test.ts` (`checkPackaging` / `checkReleaseFiles`) and `tests/version-sync.test.ts` guard them here.
 
 <!-- pr-workflow:v3 -->
 ## Pull requests & release notes
@@ -152,12 +132,11 @@ write-verification, transport archetypes, testing traps) live in
 
 ## What to *not* do
 
-- **Don't bump versions or create tags by hand** — release-please owns every version file listed above.
 - **Don't claim a write succeeded on a 302.** Honor the write-verification contract: re-read where possible, report `verified:false` otherwise.
 - **Don't send a password.** `set_notifications` blanks all password fields; auth lives in env vars (direct) or the browser session (fetchproxy), never inline.
 - **Don't paste real cookies or credentials into tests.** Mock at the `ArtsoniaClient` / transport boundary; the live login was instrumented, not embedded.
 - **Don't break the "no env vars set" smoke path.** The server must boot cleanly so MCP hosts can complete install-time `tools/list` — the missing-creds error is deferred to the first tool call.
-- **Don't eager-import `@fetchproxy/server` or `@chrischall/mcp-utils/fetchproxy`.** Keep them behind the lazy `import()` (and keep both in the bundle script's `--external` list) so the default `fetch` transport (and the externalized `.mcpb` bundle) never touch them.
-- **Don't change the shared fetchproxy port** (`37149`, `ARTSONIA_WS_PORT` default).
+- **Don't eager-import `@fetchproxy/server` or `@chrischall/mcp-utils/fetchproxy`.** Keep them behind the lazy `import()` (and keep both as `--external` in the `mcp-utils-bundle` script) so the default `fetch` transport (and the externalized `.mcpb` bundle) never touch them.
+- **Don't hard-code the fetchproxy port.** `ARTSONIA_WS_PORT` is read with `readPortEnv` and no fallback, so when it is unset `@fetchproxy/server` applies its own `FETCHPROXY_WS_PORT ?? 37149` default; a literal `37149` here would silently defeat `FETCHPROXY_WS_PORT`.
 - **Don't import `node:fs` into `download.ts`** (or make the disk IO the unconditional default). The `DownloadIO` seam is what lets a hosted deployment return artwork inline; `node:fs` belongs only in `download-io.ts`.
 - **Don't make `finish()` non-draining**, don't call it twice per invocation, and don't hoist `makeIO()` out of the handler back to a shared instance. Each of those on its own reintroduces one call's images appearing in another's result.
