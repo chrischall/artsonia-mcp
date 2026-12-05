@@ -9,6 +9,7 @@ import {
   messageOf,
   minifiedResult,
   resolveOutputDir,
+  toIsoDateUtc,
   toolAnnotations,
   withAmbientCancellation,
 } from '@chrischall/mcp-utils';
@@ -244,7 +245,7 @@ function sourceDateOf(res: Response): Date | null {
 }
 
 /** YYYY-MM-DD of a source date, or '' when unknown. */
-const isoDay = (d: Date | null): string => (d ? d.toISOString().slice(0, 10) : '');
+const isoDay = (d: Date | null): string => (d ? toIsoDateUtc(d) : '');
 
 /** Per-item failure reason, naming a deadline expiry plainly. */
 const failureReason = (e: unknown): string =>

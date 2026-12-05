@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { registerWriteTools, parseProfileForm } from '../../src/tools/writes.js';
 import { client } from '../../src/client.js';
 import {
-  ACCEPT, DECLINE, callConfirmed, createTestHarness, parseResult as parse, phaseOne, restoreConfirmEnvAfterEach,
-} from '../helpers.js';
+  callConfirmed, confirmPreview, createTestHarness, ELICIT_ACCEPT, ELICIT_DECLINE, parseToolResult as parse, restoreEnvAfterEach,
+} from '@chrischall/mcp-utils/test';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +20,7 @@ const INVITE = { artist_id: '1001', first_name: 'Test', last_name: 'Fan', email:
 let harness: Awaited<ReturnType<typeof createTestHarness>>;
 beforeEach(() => { mockWrite.mockClear(); mockFetchHtml.mockReset(); mockFetchHtml.mockResolvedValue('' as never); });
 afterAll(async () => { if (harness) await harness.close(); });
-restoreConfirmEnvAfterEach();
+restoreEnvAfterEach();
 
 describe('write tools', () => {
   it('setup + registers three tools; post_comment and invite_fan take confirmToken and no confirm', async () => {
@@ -38,16 +38,16 @@ describe('write tools', () => {
   });
 
   it('post_comment phase 1 returns the preview + a token and makes no network call', async () => {
-    const out = await phaseOne(harness, 'artsonia_post_comment', COMMENT);
+    const out = await confirmPreview(harness, 'artsonia_post_comment', COMMENT);
     // The fleet confirmWrite preview shape: method + path + exactly the form fields sent.
     expect(out.preview).toMatchObject({ method: 'POST', path: '/museum/enter.asp?artist=1001&art=5003' });
-    expect(out.preview.willSend).toEqual({ Comment: 'Great work!' });
+    expect((out.preview as any).willSend).toEqual({ Comment: 'Great work!' });
     expect(out.preview).toMatchObject({ artist_id: '1001', artwork_id: '5003' });
     expect(out.confirmToken).toEqual(expect.any(String));
     expect(mockWrite).not.toHaveBeenCalled();
   });
   it('post_comment phase 2 posts Comment to /museum/enter.asp once and reports honestly (submitted, not verified)', async () => {
-    const out = parse(await callConfirmed(harness, 'artsonia_post_comment', COMMENT));
+    const out = parse<any>(await callConfirmed(harness, 'artsonia_post_comment', COMMENT));
     expect(mockWrite).toHaveBeenCalledTimes(1);
     expect(mockWrite).toHaveBeenCalledWith('/museum/enter.asp?artist=1001&art=5003', 'Comment=Great+work%21');
     // A 3xx is not proof of persistence — no false `posted: true`.
@@ -57,59 +57,59 @@ describe('write tools', () => {
     expect(out.note).toMatch(/cannot confirm|verify/i);
   });
   it('post_comment refuses a replayed token (TOKEN_REUSED) without writing again', async () => {
-    const { confirmToken } = await phaseOne(harness, 'artsonia_post_comment', COMMENT);
+    const { confirmToken } = await confirmPreview(harness, 'artsonia_post_comment', COMMENT);
     await harness.callTool('artsonia_post_comment', { ...COMMENT, confirmToken });
     mockWrite.mockClear();
     const res = await harness.callTool('artsonia_post_comment', { ...COMMENT, confirmToken });
     expect(res.isError).toBe(true);
-    expect(parse(res).error).toBe('TOKEN_REUSED');
+    expect(parse<any>(res).error).toBe('TOKEN_REUSED');
     expect(mockWrite).not.toHaveBeenCalled();
   });
   it('post_comment refuses a token when the comment changed between phases (DRAFT_CHANGED)', async () => {
-    const { confirmToken } = await phaseOne(harness, 'artsonia_post_comment', COMMENT);
+    const { confirmToken } = await confirmPreview(harness, 'artsonia_post_comment', COMMENT);
     const res = await harness.callTool('artsonia_post_comment', { ...COMMENT, comment: 'Something else', confirmToken });
     expect(res.isError).toBe(true);
-    const out = parse(res);
+    const out = parse<any>(res);
     expect(out.error).toBe('DRAFT_CHANGED');
     expect(out.preview.willSend.Comment).toBe('Something else'); // fresh preview of what would now be sent
     expect(mockWrite).not.toHaveBeenCalled();
   });
   it('post_comment writes on a client that can prompt and accepts', async () => {
-    const h = await createTestHarness((s) => registerWriteTools(s, client), ACCEPT);
+    const h = await createTestHarness((s) => registerWriteTools(s, client), ELICIT_ACCEPT);
     try {
-      const out = parse(await h.callTool('artsonia_post_comment', COMMENT));
+      const out = parse<any>(await h.callTool('artsonia_post_comment', COMMENT));
       expect(out.submitted).toBe(true);
       expect(mockWrite).toHaveBeenCalledTimes(1);
     } finally { await h.close(); }
   });
   it('post_comment does not write when the prompt is declined', async () => {
-    const h = await createTestHarness((s) => registerWriteTools(s, client), DECLINE);
+    const h = await createTestHarness((s) => registerWriteTools(s, client), ELICIT_DECLINE);
     try {
-      const out = parse(await h.callTool('artsonia_post_comment', COMMENT));
+      const out = parse<any>(await h.callTool('artsonia_post_comment', COMMENT));
       expect(out.confirmed).toBe(false);
       expect(mockWrite).not.toHaveBeenCalled();
     } finally { await h.close(); }
   });
   it('MCP_CONFIRM_MODE=refuse refuses on a client that cannot prompt, without writing', async () => {
     process.env.MCP_CONFIRM_MODE = 'refuse';
-    const out = parse(await harness.callTool('artsonia_post_comment', COMMENT));
+    const out = parse<any>(await harness.callTool('artsonia_post_comment', COMMENT));
     expect(out.reason).toBe('confirmation-unsupported');
     expect(out.confirmToken).toBeUndefined();
     expect(mockWrite).not.toHaveBeenCalled();
   });
 
   it('invite_fan phase 1 previews the form it would send, with the RelationshipID caveat, and does not write', async () => {
-    const out = await phaseOne(harness, 'artsonia_invite_fan', INVITE);
+    const out = await confirmPreview(harness, 'artsonia_invite_fan', INVITE);
     expect(out.preview).toMatchObject({ method: 'POST', path: '/members/fanclub/add.asp?artist=1001' });
-    expect(out.preview.willSend).toMatchObject({
+    expect((out.preview as any).willSend).toMatchObject({
       MemberType: 'fan', RelationshipID: '3',
       FirstName: 'Test', LastName: 'Fan', EmailAddress: 'test@example.com', ArtistID: '1001',
     });
-    expect(out.preview.note).toMatch(/RelationshipID/);
+    expect((out.preview as any).note).toMatch(/RelationshipID/);
     expect(mockWrite).not.toHaveBeenCalled();
   });
   it('invite_fan phase 2 posts to /members/fanclub/add.asp once and reports honestly (submitted, not verified)', async () => {
-    const out = parse(await callConfirmed(harness, 'artsonia_invite_fan', { ...INVITE, is_parent: true }));
+    const out = parse<any>(await callConfirmed(harness, 'artsonia_invite_fan', { ...INVITE, is_parent: true }));
     expect(mockWrite).toHaveBeenCalledTimes(1);
     const [path, body] = mockWrite.mock.calls[0];
     expect(path).toBe('/members/fanclub/add.asp?artist=1001');
@@ -132,7 +132,7 @@ describe('write tools', () => {
   });
 
   it('set_notifications still refuses an empty request before any read', async () => {
-    const out = parse(await harness.callTool('artsonia_set_notifications', {}));
+    const out = parse<any>(await harness.callTool('artsonia_set_notifications', {}));
     expect(out.error).toMatch(/at least one/);
     expect(mockFetchHtml).not.toHaveBeenCalled();
     expect(mockWrite).not.toHaveBeenCalled();
@@ -156,7 +156,7 @@ describe('write tools', () => {
   it('set_notifications re-reads after the write and reports verified when the opt-in actually flipped', async () => {
     const after = profile.replace(/name="OptInNews" value="Y"/, 'name="OptInNews" value="Y" checked');
     mockFetchHtml.mockResolvedValueOnce(profile as never).mockResolvedValueOnce(after as never);
-    const out = parse(await harness.callTool('artsonia_set_notifications', { news: true }));
+    const out = parse<any>(await harness.callTool('artsonia_set_notifications', { news: true }));
     expect(mockFetchHtml).toHaveBeenCalledTimes(2);                  // profile read + verifying re-read
     expect(mockFetchHtml.mock.calls[1][0]).toBe('/members/profile/');
     expect(out.verified).toBe(true);
@@ -166,7 +166,7 @@ describe('write tools', () => {
 
   it('set_notifications reports NOT verified when Artsonia 302s but the re-read shows no change persisted', async () => {
     mockFetchHtml.mockResolvedValue(profile as never); // every read, incl. the re-read, still shows News unchecked
-    const out = parse(await harness.callTool('artsonia_set_notifications', { news: true }));
+    const out = parse<any>(await harness.callTool('artsonia_set_notifications', { news: true }));
     expect(out.verified).toBe(false);
     expect(out.updated).toBe(false);
     expect(out.optIns.OptInNews).toBe(false);                       // re-read truth, not the request

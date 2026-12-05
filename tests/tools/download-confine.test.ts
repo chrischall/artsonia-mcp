@@ -13,7 +13,9 @@ import { NodeDownloadIO } from '../../src/tools/download-io.js';
 import { InlineDownloadIO } from '../../src/tools/download-io-inline.js';
 import { DEFAULT_DOWNLOAD_ROOTS, downloadRoots, makeDownloadIO } from '../../src/tools/make-download-io.js';
 import { client } from '../../src/client.js';
-import { ACCEPT, createTestHarness, parseResult, restoreConfirmEnvAfterEach } from '../helpers.js';
+import {
+  createTestHarness, ELICIT_ACCEPT, parseToolResult, restoreEnvAfterEach,
+} from '@chrischall/mcp-utils/test';
 
 const PORTFOLIO = `<div class="grid">
   <div class="grid-item"><div class="grid-item-art"><a href="/museum/art.asp?id=100"><div class="genthumb"></div></a></div></div>
@@ -37,9 +39,9 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(base, { recursive: true, force: true }));
 afterAll(async () => { for (const h of harnesses) await h.close(); });
-restoreConfirmEnvAfterEach();
+restoreEnvAfterEach();
 
-async function tool(io: () => NodeDownloadIO | InlineDownloadIO, opts?: typeof ACCEPT) {
+async function tool(io: () => NodeDownloadIO | InlineDownloadIO, opts?: typeof ELICIT_ACCEPT) {
   const h = await createTestHarness((s) => registerDownloadTools(s, client, io), opts);
   harnesses.push(h);
   return h;
@@ -135,7 +137,7 @@ describe('artsonia_download_artwork — dest confinement (disk IO)', () => {
   it('refuses a symlinked folder inside a root that points out of it', async () => {
     mkdirSync(join(base, 'out'));
     symlinkSync(join(base, 'out'), join(root, 'link'));
-    const h = await tool(() => new NodeDownloadIO([root]), ACCEPT);
+    const h = await tool(() => new NodeDownloadIO([root]), ELICIT_ACCEPT);
     const res = await h.callTool('artsonia_download_artwork', args(join(root, 'link')));
     expect(res.isError).toBe(true);
     expect(readdirSync(join(base, 'out'))).toHaveLength(0);
@@ -145,7 +147,7 @@ describe('artsonia_download_artwork — dest confinement (disk IO)', () => {
     const dest = join(root, 'Sam', 'art');
     const h = await tool(() => new NodeDownloadIO([root]));
     expect(existsSync(join(root, 'Sam'))).toBe(false);
-    const out = parseResult(await h.callTool('artsonia_download_artwork', args(dest)));
+    const out = parseToolResult<any>(await h.callTool('artsonia_download_artwork', args(dest)));
     expect(out.downloaded_count).toBe(1);
     expect(readdirSync(dest)).toEqual(['100.jpg']);
   });
@@ -185,9 +187,9 @@ describe('~-prefixed roots (the production default DEFAULT_DOWNLOAD_ROOTS)', () 
 
 describe('artsonia_download_artwork — inline IO is unconfined (no disk)', () => {
   it('accepts any dest and creates nothing', async () => {
-    const h = await tool(() => new InlineDownloadIO(), ACCEPT);
+    const h = await tool(() => new InlineDownloadIO(), ELICIT_ACCEPT);
     const dest = join(base, 'anywhere');
-    const out = parseResult(await h.callTool('artsonia_download_artwork', args(dest)));
+    const out = parseToolResult<any>(await h.callTool('artsonia_download_artwork', args(dest)));
     expect(out.downloaded_count).toBe(1);
     expect(existsSync(dest)).toBe(false);
   });

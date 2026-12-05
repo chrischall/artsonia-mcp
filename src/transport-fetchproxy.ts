@@ -9,10 +9,8 @@
 // touches it.
 import type { FetchproxyTransport as FetchproxyTransportAdapter } from '@chrischall/mcp-utils/fetchproxy';
 import type { ArtsoniaRequest, ArtsoniaResponse, ArtsoniaTransport } from './transport.js';
-import { readEnvVar } from '@chrischall/mcp-utils';
+import { readPortEnv } from '@chrischall/mcp-utils';
 import { VERSION } from './version.js';
-
-const DEFAULT_PORT = 37_149; // shared fleet port — do NOT change
 
 // Optional fallback transport: route requests through the user's signed-in
 // browser tab via @fetchproxy/server. Engaged only when ARTSONIA_TRANSPORT=
@@ -40,9 +38,11 @@ export class FetchproxyArtsoniaTransport implements ArtsoniaTransport {
       this.adapter = (async () => {
         // Lazy import: only loaded when fetchproxy mode is actually used.
         const { createFetchproxyTransport } = await import('@chrischall/mcp-utils/fetchproxy');
-        const portEnv = readEnvVar('ARTSONIA_WS_PORT');
         const transport = createFetchproxyTransport({
-          port: portEnv ? Number(portEnv) : DEFAULT_PORT,
+          // Unset → undefined, so @fetchproxy/server applies its own
+          // `FETCHPROXY_WS_PORT ?? 37149` default; a hard-coded 37149 here would
+          // always win and silently defeat FETCHPROXY_WS_PORT.
+          port: readPortEnv('ARTSONIA_WS_PORT'),
           serverName: 'artsonia-mcp',
           version: VERSION,
           domains: ['artsonia.com'],

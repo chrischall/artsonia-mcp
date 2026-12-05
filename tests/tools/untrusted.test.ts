@@ -9,7 +9,9 @@ import { registerPortfolioTools } from '../../src/tools/portfolio.js';
 import { registerFanTools } from '../../src/tools/fans.js';
 import { registerFeedbackTools } from '../../src/tools/feedback.js';
 import { registerStudentTools } from '../../src/tools/students.js';
-import { createTestHarness, parseResult as parse } from '../helpers.js';
+import {
+  createTestHarness, parseToolResult as parse,
+} from '@chrischall/mcp-utils/test';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,7 +56,7 @@ describe('third-party text is fenced as untrusted data', () => {
       const res = await harness.callTool(name, args);
       const text = (res.content[0] as { text: string }).text;
       expect(text.startsWith('{"untrusted_content":true,"note":')).toBe(true);
-      expect(parse(res).untrusted_content).toBe(true);
+      expect(parse<any>(res).untrusted_content).toBe(true);
     });
     it(`${name} warns in its description`, async () => {
       const tool = (await harness.listTools()).find((t) => t.name === name)!;
@@ -63,7 +65,7 @@ describe('third-party text is fenced as untrusted data', () => {
   }
 
   it('the lean portfolio (ids + thumbnails only) carries no fence', async () => {
-    const out = parse(await harness.callTool('artsonia_get_portfolio', { artist_id: '1001' }));
+    const out = parse<any>(await harness.callTool('artsonia_get_portfolio', { artist_id: '1001' }));
     expect(out.untrusted_content).toBeUndefined();
   });
 });

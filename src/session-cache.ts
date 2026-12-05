@@ -1,21 +1,21 @@
 import { createHash } from 'node:crypto';
 import {
-  createFileStatePersistence,
+  createEnvSessionCache,
+  credentialBinding,
+  reportCacheWriteFailure as cacheWriteReporter,
   resolveStateFile,
   type PersistedCookieSession,
   type SyncStatePersistence,
 } from '@chrischall/mcp-utils/session';
-import { readEnvVar, parseBoolEnv, CookieJar } from '@chrischall/mcp-utils';
+import { readEnvVar } from '@chrischall/mcp-utils';
 
 /**
  * What actually goes on disk.
  *
  * The live session is `{ jar: CookieJar }` — a class instance with private
  * state, which cannot be JSON round-tripped. So the stored form is the jar's
- * rendered `Cookie` header, and {@link jarFromHeader} rebuilds a jar from it.
- * `CookieJar.absorb` parses `name=value` with attributes optional, so feeding
- * the header's pairs back in reproduces the jar exactly — verified rather than
- * assumed, and pinned by a test.
+ * rendered `Cookie` header, and `CookieJar.fromHeader` (mcp-utils) rebuilds a
+ * jar from it — a round trip pinned by a test.
  */
 export interface StoredArtsoniaSession {
   cookieHeader: string;
@@ -63,19 +63,12 @@ export function sessionCachePath(
     env,
     envVar: 'ARTSONIA_SESSION_FILE',
     subdir: '.artsonia-mcp',
-    fileName: username ? `session-${fileSegment(username)}.json` : 'session.json',
+    fileName: sessionFileName(username),
   });
 }
 
-/** Rebuild a live jar from a stored `Cookie` header. */
-export function jarFromHeader(header: string): CookieJar {
-  const jar = new CookieJar();
-  const pairs = header
-    .split(';')
-    .map((p) => p.trim())
-    .filter((p) => p !== '');
-  if (pairs.length > 0) jar.absorb(pairs);
-  return jar;
+function sessionFileName(username?: string | null): string {
+  return username ? `session-${fileSegment(username)}.json` : 'session.json';
 }
 
 /** Guard the stored envelope: a non-empty cookie header, and a login time. */
@@ -131,33 +124,24 @@ export function createSessionCache(
   // it cannot drift from the selector in make-transport.ts.
   if (opts.browserBacked === true) return null;
   if (readEnvVar('ARTSONIA_TRANSPORT', { env }) === 'fetchproxy') return null;
-  if (!parseBoolEnv('ARTSONIA_SESSION_CACHE', { env, default: true })) return null;
   const username = opts.username ?? readEnvVar('ARTSONIA_USERNAME', { env });
   const password = opts.password ?? readEnvVar('ARTSONIA_PASSWORD', { env });
-  if (!username || !password) return null;
 
-  return createFileStatePersistence<PersistedCookieSession<StoredArtsoniaSession>>({
-    filePath: sessionCachePath(env, username),
-    // Joined on a NUL, written as an escape rather than a literal byte: a
-    // password may contain spaces, so a space-joined pair could collide with a
-    // different pair by shifting the boundary between the two halves.
-    boundTo: [username.trim().toLowerCase(), password].join('\u0000'),
+  // ARTSONIA_SESSION_CACHE off, or no credential pair to bind to → null.
+  return createEnvSessionCache<PersistedCookieSession<StoredArtsoniaSession>>({
+    env,
+    envPrefix: 'ARTSONIA',
+    subdir: '.artsonia-mcp',
+    // Per user (see sessionCachePath); ARTSONIA_SESSION_FILE still wins outright.
+    fileName: sessionFileName(username),
+    boundTo: credentialBinding('password', username, password),
     validate: (raw) => (isStored(raw) ? raw : null),
   });
 }
 
 /**
  * Report a cache write that failed. Not fatal: the session is re-mintable from
- * the credentials in the environment, so a lost write costs the next start a
- * login rather than access. Worth saying, though — a read-only data dir
- * otherwise looks exactly like a server that never caches.
- *
- * stderr only; stdout is the JSON-RPC channel.
+ * the credentials, so a lost write costs the next start a login rather than
+ * access. stderr only; stdout is the JSON-RPC channel.
  */
-export function reportCacheWriteFailure(err: unknown): void {
-  const detail = err instanceof Error ? err.message : String(err);
-  console.error(
-    `[artsonia-mcp] could not cache the session (${detail}); continuing without the ` +
-      'cache — every restart will log in again until this is fixed.',
-  );
-}
+export const reportCacheWriteFailure = cacheWriteReporter('artsonia-mcp', { consequence: 'log in again' });

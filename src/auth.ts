@@ -1,11 +1,7 @@
 import { readEnvVar, McpToolError, CookieJar } from '@chrischall/mcp-utils';
 import { CookieSessionManager, looksLikeLoginPage, type LoginPageSignals } from '@chrischall/mcp-utils/session';
 import type { ArtsoniaResponse, ArtsoniaTransport } from './transport.js';
-import {
-  createSessionCache,
-  jarFromHeader,
-  reportCacheWriteFailure,
-} from './session-cache.js';
+import { createSessionCache, reportCacheWriteFailure } from './session-cache.js';
 import type {
   PersistedCookieSession,
   SyncStatePersistence,
@@ -100,7 +96,7 @@ export class AuthManager {
               const rec = cache.load();
               if (rec === null) return null;
               return {
-                session: { jar: jarFromHeader(rec.session.cookieHeader) },
+                session: { jar: CookieJar.fromHeader(rec.session.cookieHeader) },
                 sessionAt: rec.sessionAt,
               };
             },

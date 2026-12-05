@@ -8,9 +8,11 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { createDirectClient, ArtsoniaClient } from '../../src/client.js';
 import { AuthManager } from '../../src/auth.js';
 import { registerWriteTools } from '../../src/tools/writes.js';
-import { createTestHarness, parseResult as parse, phaseOne, restoreConfirmEnvAfterEach } from '../helpers.js';
+import {
+  confirmPreview, createTestHarness, parseToolResult as parse, restoreEnvAfterEach,
+} from '@chrischall/mcp-utils/test';
 
-restoreConfirmEnvAfterEach();
+restoreEnvAfterEach();
 afterEach(() => vi.unstubAllGlobals());
 
 const OK = { status: 302, body: '', url: 'https://www.artsonia.com/members/', setCookie: [] as string[], location: '/members/' };
@@ -36,10 +38,10 @@ describe('confirm tokens are bound to the signed-in account', () => {
       const ha = await createTestHarness((s) => register(s, alice.c));
       const hb = await createTestHarness((s) => register(s, bob.c));
       try {
-        const { confirmToken } = await phaseOne(ha, name, args);
+        const { confirmToken } = await confirmPreview(ha, name, args);
         const res = await hb.callTool(name, { ...args, confirmToken });
         expect(res.isError).toBe(true);
-        expect(parse(res).error).toBe('TOKEN_INVALID');
+        expect(parse<any>(res).error).toBe('TOKEN_INVALID');
         expect(bob.write).not.toHaveBeenCalled();
       } finally {
         await ha.close();

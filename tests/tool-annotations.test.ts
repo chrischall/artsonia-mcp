@@ -1,70 +1,22 @@
-import { tmpdir } from 'node:os';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { createTestHarness } from './helpers.js';
-import { client } from '../src/client.js';
-import { registerHealthcheckTools } from '../src/tools/healthcheck.js';
-import { registerStudentTools } from '../src/tools/students.js';
-import { registerPortfolioTools } from '../src/tools/portfolio.js';
-import { registerFanTools } from '../src/tools/fans.js';
-import { registerFeedbackTools } from '../src/tools/feedback.js';
-import { registerAccountTools } from '../src/tools/account.js';
-import { registerDownloadTools } from '../src/tools/download.js';
-import { NodeDownloadIO } from '../src/tools/download-io.js';
-import { registerWriteTools } from '../src/tools/writes.js';
+import { describe, it, expect, beforeAll } from 'vitest';
+import { annotationProblems, listRegisteredTools, type ListedTool } from '@chrischall/mcp-utils/test';
+import { registrars } from './_tools.js';
 
 /**
- * Fleet annotation meta-test. `destructiveHint` DEFAULTS TO TRUE whenever
- * readOnlyHint is false, so a write that forgets to declare it publishes as
- * destructive and nothing fails — a considered `false` and a forgotten one
- * leave identical annotations. So every write must CHOOSE, and no read may
- * claim to be destructive. Reads the annotations off the wire (tools/list),
- * not a hand-kept list.
+ * Fleet annotation rules (the /test kit: explicit readOnly/openWorld, every
+ * write chooses destructiveHint, no destructive or non-idempotent read), read
+ * off the served tools/list, plus this server's own write classification.
  */
-interface Ann { readOnlyHint?: unknown; destructiveHint?: unknown; openWorldHint?: unknown }
-
-let harness: Awaited<ReturnType<typeof createTestHarness>>;
-let ann: Record<string, Ann | undefined>;
-
-beforeAll(async () => {
-  harness = await createTestHarness((s) => {
-    registerHealthcheckTools(s, client);
-    registerStudentTools(s, client);
-    registerPortfolioTools(s, client);
-    registerFanTools(s, client);
-    registerFeedbackTools(s, client);
-    registerAccountTools(s, client);
-    registerDownloadTools(s, client, () => new NodeDownloadIO([tmpdir()]));
-    registerWriteTools(s, client);
-  });
-  ann = Object.fromEntries((await harness.client.listTools()).tools.map((t) => [t.name, t.annotations as Ann | undefined]));
-});
-afterAll(async () => { if (harness) await harness.close(); });
+let tools: ListedTool[];
+beforeAll(async () => { tools = await listRegisteredTools(registrars()); });
 
 describe('tool annotations', () => {
-  it('covers the full surface (guards against a registrar being dropped here)', () => {
-    expect(Object.keys(ann)).toHaveLength(15);
-  });
-
-  it('sets an explicit boolean readOnlyHint on every tool', () => {
-    expect(Object.entries(ann).filter(([, a]) => typeof a?.readOnlyHint !== 'boolean').map(([n]) => n)).toEqual([]);
-  });
-
-  it('sets an explicit boolean destructiveHint on every write', () => {
-    const undeclared = Object.entries(ann)
-      .filter(([, a]) => a?.readOnlyHint === false && typeof a?.destructiveHint !== 'boolean')
-      .map(([n]) => n);
-    expect(undeclared).toEqual([]);
-  });
-
-  it('never lets a read claim to be destructive', () => {
-    const contradictory = Object.entries(ann)
-      .filter(([, a]) => a?.readOnlyHint === true && a?.destructiveHint === true)
-      .map(([n]) => n);
-    expect(contradictory).toEqual([]);
+  it('follows the fleet annotation rules', () => {
+    expect(annotationProblems(tools)).toEqual([]);
   });
 
   it('marks every tool open-world (all of them talk to artsonia.com)', () => {
-    expect(Object.entries(ann).filter(([, a]) => a?.openWorldHint !== true).map(([n]) => n)).toEqual([]);
+    expect(tools.filter((t) => t.annotations?.openWorldHint !== true).map((t) => t.name)).toEqual([]);
   });
 
   it('classifies the writes by the inverse test', () => {
@@ -74,7 +26,7 @@ describe('tool annotations', () => {
     // post_comment has no delete; invite_fan emails another person;
     // download_artwork can overwrite existing files.
     const writes = Object.fromEntries(
-      Object.entries(ann).filter(([, a]) => a?.readOnlyHint === false).map(([n, a]) => [n, a?.destructiveHint]),
+      tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => [t.name, t.annotations?.destructiveHint]),
     );
     expect(writes).toEqual({
       artsonia_mark_feedback_read: true,
