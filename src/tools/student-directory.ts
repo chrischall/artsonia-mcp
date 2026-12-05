@@ -1,3 +1,4 @@
+import { withTimeoutOr } from '@chrischall/mcp-utils';
 import type { ArtsoniaClient } from '../client.js';
 import { parseStudents } from '../parse.js';
 
@@ -58,18 +59,8 @@ export async function loadStudentDirectory(
   client: ArtsoniaClient,
   timeoutMs: number = STUDENT_LIST_TIMEOUT_MS,
 ): Promise<StudentDirectory | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), timeoutMs);
-    timer.unref?.();
-  });
   const listing = Promise.resolve()
     .then(() => client.fetchHtml('/members/'))
-    .then((html) => buildDirectory(parseStudents(html)))
-    .catch(() => null);
-  try {
-    return await Promise.race([listing, deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
+    .then((html) => buildDirectory(parseStudents(html)));
+  return withTimeoutOr(listing, timeoutMs, null);
 }

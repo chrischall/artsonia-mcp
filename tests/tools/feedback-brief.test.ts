@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { registerFeedbackTools, briefLine } from '../../src/tools/feedback.js';
+import { registerFeedbackTools, feedbackBriefLine } from '../../src/tools/feedback.js';
 import { client } from '../../src/client.js';
 import { createTestHarness, parseResult } from '../helpers.js';
 import { loadStudentDirectory, type StudentDirectory } from '../../src/tools/student-directory.js';
@@ -34,42 +34,42 @@ async function harnessWith(students: StudentDirectory | null) {
   return h;
 }
 
-describe('briefLine', () => {
+describe('feedbackBriefLine', () => {
   it('reads "<message> — no date — <unread|read>" (Artsonia dates feedback only relatively)', () => {
-    expect(briefLine({ message: 'Nice shading', is_read: false })).toBe('Nice shading — no date — unread');
-    expect(briefLine({ message: 'Done', is_read: true })).toBe('Done — no date — read');
+    expect(feedbackBriefLine({ message: 'Nice shading', is_read: false })).toBe('Nice shading — no date — unread');
+    expect(feedbackBriefLine({ message: 'Done', is_read: true })).toBe('Done — no date — read');
   });
 
   it('shortens a long message so the line stays within 120 characters', () => {
-    const line = briefLine({ message: 'x'.repeat(300), is_read: false });
+    const line = feedbackBriefLine({ message: 'x'.repeat(300), is_read: false });
     expect(line.length).toBeLessThanOrEqual(120);
     expect(line.endsWith('… — no date — unread')).toBe(true);
   });
 
   it('escapes a message that starts with "-- " or "\\" with one leading backslash, so it never reads as a note', () => {
-    expect(briefLine({ message: '-- none', is_read: false })).toBe('\\-- none — no date — unread');
-    expect(briefLine({ message: '\\ok', is_read: true })).toBe('\\\\ok — no date — read');
-    expect(briefLine({ message: '--none', is_read: true })).toBe('--none — no date — read');
+    expect(feedbackBriefLine({ message: '-- none', is_read: false })).toBe('\\-- none — no date — unread');
+    expect(feedbackBriefLine({ message: '\\ok', is_read: true })).toBe('\\\\ok — no date — read');
+    expect(feedbackBriefLine({ message: '--none', is_read: true })).toBe('--none — no date — read');
   });
 
   it('escapes a message that is just "--" (it trims to "--", and the composed line would start with "-- ")', () => {
     for (const message of ['--', '-- ', '  --  ', '--\n']) {
-      const line = briefLine({ message, is_read: false });
+      const line = feedbackBriefLine({ message, is_read: false });
       expect(line).toBe('\\-- — no date — unread');
       expect(line.startsWith('-- ')).toBe(false);
     }
   });
 
   it('keeps an escaped long message within 120 characters as a whole line', () => {
-    const line = briefLine({ message: `-- ${'x'.repeat(300)}`, is_read: false });
+    const line = feedbackBriefLine({ message: `-- ${'x'.repeat(300)}`, is_read: false });
     expect(line.length).toBeLessThanOrEqual(120);
     expect(line.startsWith('\\-- x')).toBe(true);
     expect(line.endsWith('… — no date — unread')).toBe(true);
   });
 
   it('collapses whitespace and names an empty message', () => {
-    expect(briefLine({ message: '  a\n  b ', is_read: true })).toBe('a b — no date — read');
-    expect(briefLine({ message: '', is_read: true })).toBe('(no message) — no date — read');
+    expect(feedbackBriefLine({ message: '  a\n  b ', is_read: true })).toBe('a b — no date — read');
+    expect(feedbackBriefLine({ message: '', is_read: true })).toBe('(no message) — no date — read');
   });
 });
 

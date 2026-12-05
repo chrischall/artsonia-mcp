@@ -7,7 +7,6 @@ import { CookieJar } from '@chrischall/mcp-utils';
 import {
   sessionCachePath,
   createSessionCache,
-  jarFromHeader,
   reportCacheWriteFailure,
 } from '../src/session-cache.js';
 
@@ -36,7 +35,7 @@ const record = (cookieHeader = 'ASPSESSIONID=abc; member=42') => ({
 const cacheFile = (d: string, user = 'parent@example.com'): string =>
   sessionCachePath({ MCP_DATA_DIR: d }, user);
 
-describe('jarFromHeader', () => {
+describe('CookieJar.fromHeader (the stored-header round trip)', () => {
   it('round-trips a live jar through its rendered header', () => {
     // The whole design rests on this: the live session holds a CookieJar, which
     // cannot be JSON round-tripped, so the stored form is header() and the jar
@@ -44,21 +43,21 @@ describe('jarFromHeader', () => {
     // are optional — so bare name=value pairs reproduce the jar.
     const jar = new CookieJar();
     jar.absorb(['ASPSESSIONID=abc123; path=/; HttpOnly', 'member=42; Path=/; Secure']);
-    const restored = jarFromHeader(jar.header());
+    const restored = CookieJar.fromHeader(jar.header());
     expect(restored.header()).toBe(jar.header());
     expect(restored.get('member')).toBe('42');
     expect(restored.size).toBe(jar.size);
   });
 
   it('survives whitespace and a trailing separator', () => {
-    const jar = jarFromHeader('  a=1 ;  b=2 ; ');
+    const jar = CookieJar.fromHeader('  a=1 ;  b=2 ; ');
     expect(jar.get('a')).toBe('1');
     expect(jar.get('b')).toBe('2');
     expect(jar.size).toBe(2);
   });
 
   it('yields an empty jar for an empty header rather than a bogus cookie', () => {
-    expect(jarFromHeader('').size).toBe(0);
+    expect(CookieJar.fromHeader('').size).toBe(0);
   });
 });
 

@@ -2,8 +2,9 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import {
   NumericIdString,
-  UNTRUSTED_CONTENT_RULE,
   UNTRUSTED_DESCRIPTION_SUFFIX,
+  briefLine,
+  briefResult,
   minifiedResult,
   toolAnnotations,
   untrustedResult,
@@ -13,30 +14,18 @@ import { parseFeedback } from '../parse.js';
 import { schoolMeta } from './hints.js';
 import type { StudentDirectory } from './student-directory.js';
 
-const BRIEF_MAX = 120;
-
 /** Who writes the text a brief feedback line carries, for the untrusted envelope's note. */
-const FEEDBACK_NOTE = `Feedback messages are written by your student's teachers. ${UNTRUSTED_CONTENT_RULE}`;
+const FEEDBACK_AUTHORS = "Feedback messages are written by your student's teachers.";
 
 /**
- * One feedback item as one line, `<message> — no date — <unread|read>`, at
- * most 120 characters (the message is shortened). Artsonia dates feedback only
- * relatively ("Posted 9 months ago"), so there is no ISO date to give.
- * A line that would start with `-- ` or `\` (a message of just `--` included)
- * has its message escaped with one leading `\`, so a teacher-written message
- * can never read as a note line (the gateway strips one backslash from every
- * item line).
+ * One feedback item as one brief line (the shared context-groups contract,
+ * `briefLine` from mcp-utils): `<message> — no date — <unread|read>`, at most
+ * 120 characters. Artsonia dates feedback only relatively ("Posted 9 months
+ * ago"), so there is no ISO date to give. A message that would read as a note
+ * line (`-- …`, a bare `--`) or starts with `\` carries one leading `\`.
  */
-export function briefLine(item: { message: string; is_read: boolean }): string {
-  const text = item.message.replace(/\s+/g, ' ').trim() || '(no message)';
-  const tail = ` — no date — ${item.is_read ? 'read' : 'unread'}`;
-  // Test the composed line, not the message: a message of exactly `--` would
-  // pass a message-only `-- ` check yet compose to `-- — no date — …`.
-  const composed = `${text}${tail}`;
-  const message = composed.startsWith('-- ') || composed.startsWith('\\') ? `\\${text}` : text;
-  const room = BRIEF_MAX - tail.length;
-  const shown = message.length > room ? `${message.slice(0, Math.max(room - 1, 0))}…` : message;
-  return `${shown}${tail}`;
+export function feedbackBriefLine(item: { message: string; is_read: boolean }): string {
+  return briefLine({ title: item.message, status: item.is_read ? 'read' : 'unread' }, { untitled: '(no message)' });
 }
 
 const ARTIST_ID_DESCRIPTION = 'Student artist_id (from artsonia_list_students).';
@@ -101,8 +90,7 @@ export function registerFeedbackTools(
       const artist_id = students ? students.resolve(raw) : raw;
       const feedback = parseFeedback(await client.fetchHtml(`/members/feedback/?artist=${artist_id}`));
       if (view === 'brief') {
-        const lines = feedback.length === 0 ? ['-- none'] : feedback.map(briefLine);
-        return untrustedResult(lines, { note: FEEDBACK_NOTE });
+        return briefResult(feedback.map(feedbackBriefLine), { whoWrote: FEEDBACK_AUTHORS });
       }
       return untrustedResult({
         artist_id,

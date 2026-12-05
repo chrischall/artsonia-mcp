@@ -30,4 +30,11 @@ describe('FetchArtsoniaTransport', () => {
     expect(res.setCookie.some((c) => c.startsWith('SID=xyz'))).toBe(true);
     expect(res.location).toBe('/members/');
   });
+
+  it('bounds every request with an abort signal (timeout + call cancellation)', async () => {
+    let signal: AbortSignal | undefined;
+    mockFetch((_url, init) => { signal = init.signal; return new Response('ok', { status: 200 }); });
+    await new FetchArtsoniaTransport().request({ method: 'GET', path: '/members/' });
+    expect(signal).toBeInstanceOf(AbortSignal);
+  });
 });
