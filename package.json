@@ -37,12 +37,12 @@
   ],
   "scripts": {
     "build": "tsc && npm run bundle",
-    "bundle": "esbuild src/index.ts --bundle --alias:zod/v4=./node_modules/zod/v4/index.cjs --platform=node --format=esm --external:dotenv --external:@fetchproxy/server --external:@chrischall/mcp-utils/fetchproxy --outfile=dist/bundle.js",
+    "bundle": "mcp-utils-bundle --external @fetchproxy/server --external @chrischall/mcp-utils/fetchproxy",
     "dev": "node dist/index.js",
     "test": "npm run typecheck && vitest run",
     "test:watch": "vitest",
     "test:coverage": "npm run typecheck && vitest run --coverage",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json"
+    "typecheck": "tsc -p tsconfig.test.json"
   },
   "dependencies": {
     "@chrischall/mcp-utils": "^3.13.0",
