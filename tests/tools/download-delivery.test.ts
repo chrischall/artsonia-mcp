@@ -3,7 +3,9 @@ import { registerDownloadTools } from '../../src/tools/download.js';
 import { InlineDownloadIO } from '../../src/tools/download-io-inline.js';
 import { makeDownloadIO } from '../../src/tools/make-download-io.js';
 import { client } from '../../src/client.js';
-import { createTestHarness } from '../helpers.js';
+import {
+  createTestHarness,
+} from '@chrischall/mcp-utils/test';
 
 // Nothing a pull fetched may vanish: an image is delivered inline, through a
 // signed link (hosted, with a blob store), or reported BY NAME with the reason.

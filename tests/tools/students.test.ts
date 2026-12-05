@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { registerStudentTools } from '../../src/tools/students.js';
 import { client } from '../../src/client.js';
-import { createTestHarness } from '../helpers.js';
+import {
+  createTestHarness,
+} from '@chrischall/mcp-utils/test';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';

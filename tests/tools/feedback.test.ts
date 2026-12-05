@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { registerFeedbackTools } from '../../src/tools/feedback.js';
 import { client } from '../../src/client.js';
-import { createTestHarness, parseResult, restoreConfirmEnvAfterEach } from '../helpers.js';
+import {
+  createTestHarness, parseToolResult, restoreEnvAfterEach,
+} from '@chrischall/mcp-utils/test';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,8 +17,8 @@ const mockWrite = vi.spyOn(client, 'write').mockResolvedValue(OK as never);
 let harness: Awaited<ReturnType<typeof createTestHarness>>;
 beforeEach(() => { mockFetchHtml.mockClear(); mockWrite.mockClear(); });
 afterAll(async () => { if (harness) await harness.close(); });
-const parse = parseResult;
-restoreConfirmEnvAfterEach();
+const parse = (r: Parameters<typeof parseToolResult>[0]) => parseToolResult<any>(r);
+restoreEnvAfterEach();
 
 describe('feedback tools', () => {
   it('setup + registers both tools', async () => {

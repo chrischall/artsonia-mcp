@@ -5,8 +5,8 @@ import { NodeDownloadIO } from '../../src/tools/download-io.js';
 import { InlineDownloadIO } from '../../src/tools/download-io-inline.js';
 import { client } from '../../src/client.js';
 import {
-  ACCEPT, DECLINE, createTestHarness, parseResult, restoreConfirmEnvAfterEach,
-} from '../helpers.js';
+  createTestHarness, ELICIT_ACCEPT, ELICIT_DECLINE, parseToolResult, restoreEnvAfterEach,
+} from '@chrischall/mcp-utils/test';
 import { tinyJpeg, parseIptc } from '../jpeg-fixture.js';
 import { mkdtempSync, rmSync, readdirSync, statSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -89,8 +89,8 @@ afterAll(async () => {
   if (harness) await harness.close();
   if (confirmed) await confirmed.close();
 });
-const parse = parseResult;
-restoreConfirmEnvAfterEach();
+const parse = (r: Parameters<typeof parseToolResult>[0]) => parseToolResult<any>(r);
+restoreEnvAfterEach();
 
 describe('buildFilename', () => {
   it('default template → grade/project/title with auto-appended id, slugified', () => {
@@ -161,7 +161,7 @@ describe('buildRelPath', () => {
 describe('artsonia_download_artwork', () => {
   it('setup + registers the tool', async () => {
     harness = await createTestHarness((s) => registerDownloadTools(s, client, () => new NodeDownloadIO([tmpdir()])));
-    confirmed = await createTestHarness((s) => registerDownloadTools(s, client, () => new NodeDownloadIO([tmpdir()])), ACCEPT);
+    confirmed = await createTestHarness((s) => registerDownloadTools(s, client, () => new NodeDownloadIO([tmpdir()])), ELICIT_ACCEPT);
     expect((await harness.listTools()).map((t) => t.name)).toContain('artsonia_download_artwork');
   });
 
@@ -189,7 +189,7 @@ describe('artsonia_download_artwork', () => {
   });
 
   it('never asks: a client that would decline a prompt still downloads', async () => {
-    const h = await createTestHarness((s) => registerDownloadTools(s, client, () => new NodeDownloadIO([tmpdir()])), DECLINE);
+    const h = await createTestHarness((s) => registerDownloadTools(s, client, () => new NodeDownloadIO([tmpdir()])), ELICIT_DECLINE);
     try {
       const out = parse(await h.callTool('artsonia_download_artwork', { artist_id: '1', dest: dir, filename_template: '{artwork_id}' }));
       expect(out.downloaded_count).toBe(3);
@@ -692,7 +692,7 @@ describe('artsonia_download_artwork — image fetch deadline & cancellation', ()
   afterEach(() => { timeoutSpy.mockRestore(); });
 
   it('a stalled image GET times out into a per-item failure; the rest still download', async () => {
-    const h = await createTestHarness((s) => registerDownloadTools(s, client, () => new NodeDownloadIO([tmpdir()])), ACCEPT);
+    const h = await createTestHarness((s) => registerDownloadTools(s, client, () => new NodeDownloadIO([tmpdir()])), ELICIT_ACCEPT);
     try {
       mockFetch.mockImplementation(((url: string, init?: RequestInit) =>
         String(url).includes('300') ? stalledFetch(init) : Promise.resolve(imageResponse())) as never);
@@ -712,7 +712,7 @@ describe('artsonia_download_artwork — image fetch deadline & cancellation', ()
   });
 
   it("the caller's cancellation aborts in-flight image GETs", async () => {
-    const h = await createTestHarness((s) => registerDownloadTools(s, client, () => new NodeDownloadIO([tmpdir()])), ACCEPT);
+    const h = await createTestHarness((s) => registerDownloadTools(s, client, () => new NodeDownloadIO([tmpdir()])), ELICIT_ACCEPT);
     try {
       const signals: AbortSignal[] = [];
       mockFetch.mockImplementation(((_url: string, init?: RequestInit) => {

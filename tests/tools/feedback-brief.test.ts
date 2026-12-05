@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { registerFeedbackTools, feedbackBriefLine } from '../../src/tools/feedback.js';
 import { client } from '../../src/client.js';
-import { createTestHarness, parseResult } from '../helpers.js';
+import {
+  createTestHarness, parseToolResult,
+} from '@chrischall/mcp-utils/test';
 import { loadStudentDirectory, type StudentDirectory } from '../../src/tools/student-directory.js';
 import type { ArtsoniaClient } from '../../src/client.js';
 
@@ -80,7 +82,7 @@ describe('artsonia_get_feedback view: brief', () => {
       { id: '2', message: 'Finish the border', unread: false },
     ]) as never);
     const h = await harnessWith(null);
-    const out = parseResult(await h.callTool('artsonia_get_feedback', { artist_id: '101', view: 'brief' }));
+    const out = parseToolResult<any>(await h.callTool('artsonia_get_feedback', { artist_id: '101', view: 'brief' }));
     expect(out.untrusted_content).toBe(true);
     expect(out.note).toMatch(/teachers/);
     expect(out.data).toEqual(['Great colors — no date — unread', 'Finish the border — no date — read']);
@@ -90,7 +92,7 @@ describe('artsonia_get_feedback view: brief', () => {
   it('answers "-- none" for an empty feedback page', async () => {
     mockFetchHtml.mockResolvedValue('<html></html>' as never);
     const h = await harnessWith(null);
-    const out = parseResult(await h.callTool('artsonia_get_feedback', { artist_id: '101', view: 'brief' }));
+    const out = parseToolResult<any>(await h.callTool('artsonia_get_feedback', { artist_id: '101', view: 'brief' }));
     expect(out.data).toEqual(['-- none']);
   });
 
@@ -98,7 +100,7 @@ describe('artsonia_get_feedback view: brief', () => {
     mockFetchHtml.mockResolvedValue(feedbackPage([{ id: '1', message: 'Great colors', unread: true }]) as never);
     const h = await harnessWith(null);
     for (const args of [{ artist_id: '101' }, { artist_id: '101', view: 'full' }]) {
-      const out = parseResult(await h.callTool('artsonia_get_feedback', args));
+      const out = parseToolResult<any>(await h.callTool('artsonia_get_feedback', args));
       expect(out.unread_count).toBe(1);
       expect(out.feedback[0].message).toBe('Great colors');
     }
