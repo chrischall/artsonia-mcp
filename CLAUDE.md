@@ -30,10 +30,10 @@ Two transport modes, selected by `ARTSONIA_TRANSPORT`:
 ```
 src/
   index.ts                # Entry — runMcp({name,version,banner,tools}); wires the 8 register*Tools modules over the client singleton
-  client.ts               # ArtsoniaClient: fetchHtml() (GET) / write() (POST). Owns the two-mode split + dotenv load + client/AuthManager singleton
+  client.ts               # ArtsoniaClient: fetchHtml() (GET) / write() (POST). Owns the two-mode split + dotenv load + client/AuthManager singleton. A 429 on a read (GET) is re-sent at most twice after its Retry-After (capped at 10 s, else RateLimitError at once); a write (POST) 429 throws RateLimitError at once and is never re-sent; the login never retries
   auth.ts                 # AuthManager: username/password login + looksUnauthenticated(); delegates session lifecycle to CookieSessionManager; jar is the shared CookieJar from @chrischall/mcp-utils (absorb()/header(); deletion = Max-Age<=0 or pre-2000 Expires)
   transport.ts            # ArtsoniaRequest/Response/Transport types, ARTSONIA_ORIGIN, makeTransport() (picks fetch vs fetchproxy by env)
-  transport-fetch.ts      # FetchArtsoniaTransport: default Node fetch via fetchBounded (30s timeout covering the body, call cancellation); manual redirect on login POST, follow on reads
+  transport-fetch.ts      # FetchArtsoniaTransport: default Node fetch via fetchBounded (30s timeout covering the body, call cancellation); manual redirect on login POST, follow on reads; every request paced 250 ms apart (MIN_REQUEST_INTERVAL_MS, the fetchproxy transport too) and a 429's Retry-After carried on the response
   transport-fetchproxy.ts # FetchproxyArtsoniaTransport: usesBrowserSession=true; thin adapter over createFetchproxyTransport (@chrischall/mcp-utils/fetchproxy), lazy-imported + memoized one-time start; port from readPortEnv('ARTSONIA_WS_PORT'), undefined when unset
   parse.ts                # node-html-parser scrapers: parseStudents, parseNotifications, parsePortfolio, parseArtwork, parseFans, parseFeedback, parseAwards, parseProfile + artworkImageUrl()
   version.ts              # VERSION constant (x-release-please-version marker)
