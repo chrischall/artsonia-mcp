@@ -38,3 +38,31 @@ describe('FetchArtsoniaTransport', () => {
     expect(signal).toBeInstanceOf(AbortSignal);
   });
 });
+
+describe('FetchArtsoniaTransport — pacing and Retry-After', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('starts requests at least 250 ms apart by default', async () => {
+    vi.useFakeTimers();
+    const starts: number[] = [];
+    mockFetch(() => { starts.push(Date.now()); return new Response('ok', { status: 200 }); });
+    const t = new FetchArtsoniaTransport();
+    const all = Promise.all([
+      t.request({ method: 'GET', path: '/a/' }),
+      t.request({ method: 'GET', path: '/b/' }),
+      t.request({ method: 'POST', path: '/c/', body: 'x=1', redirect: 'manual' }),
+    ]);
+    await vi.runAllTimersAsync();
+    await all;
+    expect(starts).toHaveLength(3);
+    expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(250);
+    expect(starts[2]! - starts[1]!).toBeGreaterThanOrEqual(250);
+  });
+
+  it('reports the Retry-After header of a 429', async () => {
+    mockFetch(() => new Response('slow down', { status: 429, headers: { 'retry-after': '7' } }));
+    const res = await new FetchArtsoniaTransport().request({ method: 'GET', path: '/members/' });
+    expect(res.status).toBe(429);
+    expect(res.retryAfter).toBe('7');
+  });
+});

@@ -18,6 +18,8 @@ export interface ArtsoniaResponse {
   setCookie: string[];
   /** Location header (present on a manual 3xx). */
   location?: string;
+  /** Retry-After header, verbatim (present on a 429 that names a wait). */
+  retryAfter?: string;
 }
 
 export interface ArtsoniaTransport {
@@ -33,6 +35,13 @@ export interface ArtsoniaTransport {
 }
 
 export const ARTSONIA_ORIGIN = 'https://www.artsonia.com';
+
+/**
+ * Minimum spacing between the starts of two requests to Artsonia. Each
+ * transport funnels every request — the login included — through one throttle
+ * at this interval, so concurrent tool calls cannot burst at the site.
+ */
+export const MIN_REQUEST_INTERVAL_MS = 250;
 
 // NOTE: `makeTransport()` (the env-driven direct-vs-fetchproxy selector) lives in
 // `./make-transport.ts`, NOT here. This module is a LEAF — pure types + the

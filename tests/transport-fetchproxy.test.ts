@@ -43,3 +43,22 @@ describe('FetchproxyArtsoniaTransport port', () => {
     expect(created[0]!.port).toBeUndefined();
   });
 });
+
+describe('FetchproxyArtsoniaTransport pacing', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('starts requests through the browser tab at least 250 ms apart too', async () => {
+    vi.useFakeTimers();
+    const t = new FetchproxyArtsoniaTransport();
+    // The mocked bridge answers at once, so a request's finish time is its start time.
+    const finished: number[] = [];
+    const all = Promise.all(
+      ['/a/', '/b/', '/c/'].map((path) => t.request({ method: 'GET', path }).then(() => finished.push(Date.now()))),
+    );
+    await vi.runAllTimersAsync();
+    await all;
+    expect(finished).toHaveLength(3);
+    expect(finished[1]! - finished[0]!).toBeGreaterThanOrEqual(250);
+    expect(finished[2]! - finished[1]!).toBeGreaterThanOrEqual(250);
+  });
+});

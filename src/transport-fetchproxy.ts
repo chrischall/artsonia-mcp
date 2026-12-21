@@ -8,8 +8,8 @@
 // the default `fetch` transport. Keeping the import lazy means fetch mode never
 // touches it.
 import type { FetchproxyTransport as FetchproxyTransportAdapter } from '@chrischall/mcp-utils/fetchproxy';
-import type { ArtsoniaRequest, ArtsoniaResponse, ArtsoniaTransport } from './transport.js';
-import { readPortEnv } from '@chrischall/mcp-utils';
+import { MIN_REQUEST_INTERVAL_MS, type ArtsoniaRequest, type ArtsoniaResponse, type ArtsoniaTransport } from './transport.js';
+import { createThrottle, readPortEnv } from '@chrischall/mcp-utils';
 import { VERSION } from './version.js';
 
 // Optional fallback transport: route requests through the user's signed-in
@@ -26,6 +26,8 @@ export class FetchproxyArtsoniaTransport implements ArtsoniaTransport {
   /** The browser tab carries the session — never run the server-side login. */
   readonly usesBrowserSession = true;
   private adapter: Promise<FetchproxyTransportAdapter> | null = null;
+  /** The tab's requests reach artsonia.com too, so they are paced the same way. */
+  private readonly throttle = createThrottle({ minIntervalMs: MIN_REQUEST_INTERVAL_MS });
 
   // Memoized one-time init: the factory owns FetchproxyServer construction +
   // start() (identity load; the bridge connection itself is lazy on first
@@ -61,6 +63,10 @@ export class FetchproxyArtsoniaTransport implements ArtsoniaTransport {
 
   async request(req: ArtsoniaRequest): Promise<ArtsoniaResponse> {
     const transport = await this.ensureStarted();
+    return this.throttle(() => this.send(transport, req));
+  }
+
+  private async send(transport: FetchproxyTransportAdapter, req: ArtsoniaRequest): Promise<ArtsoniaResponse> {
     const r = await transport.fetch({
       method: req.method,
       path: req.path,

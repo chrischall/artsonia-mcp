@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { RateLimitError } from '@chrischall/mcp-utils';
 import { ArtsoniaClient } from '../src/client.js';
 import { AuthManager } from '../src/auth.js';
 import type { ArtsoniaRequest, ArtsoniaResponse, ArtsoniaTransport } from '../src/transport.js';
@@ -139,5 +140,106 @@ describe('ArtsoniaClient.fetchHtml', () => {
     // The final response is the successful redirect (not the login redirect)
     expect(res.status).toBe(302);
     expect(res.location).toBe('/members/');
+  });
+});
+
+describe('ArtsoniaClient — rate-limit back-off', () => {
+  const tooMany = (retryAfter?: string): ArtsoniaResponse => ({
+    status: 429,
+    body: 'slow down',
+    url: 'https://www.artsonia.com/members/',
+    setCookie: [],
+    ...(retryAfter === undefined ? {} : { retryAfter }),
+  });
+  const page = (): ArtsoniaResponse => ({ status: 200, body: '<html>dash</html>', url: 'https://www.artsonia.com/members/', setCookie: [] });
+
+  function backoff(t: ArtsoniaTransport) {
+    const sleeps: number[] = [];
+    const auth = new AuthManager(t, { username: 'u@example.com', password: 'pw' });
+    const client = new ArtsoniaClient({ transport: t, auth, sleep: async (ms) => void sleeps.push(ms) });
+    return { client, sleeps };
+  }
+  const reads = (t: { calls: ArtsoniaRequest[] }) => t.calls.filter((c) => c.path === '/members/');
+
+  it('waits out Retry-After on a 429 and then succeeds', async () => {
+    const t = scriptedTransport([loginOk, () => tooMany('3'), page]);
+    const { client, sleeps } = backoff(t);
+    await expect(client.fetchHtml('/members/')).resolves.toContain('dash');
+    expect(reads(t)).toHaveLength(2);
+    expect(sleeps).toEqual([3000]);
+  });
+
+  it('uses a short default wait when the 429 names none', async () => {
+    const t = scriptedTransport([loginOk, () => tooMany(), page]);
+    const { client, sleeps } = backoff(t);
+    await client.fetchHtml('/members/');
+    expect(sleeps).toEqual([2000]);
+  });
+
+  it('gives up after two retries with a rate-limit error', async () => {
+    const t = scriptedTransport([loginOk, () => tooMany('1')]);
+    const { client, sleeps } = backoff(t);
+    const err = await client.fetchHtml('/members/').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(RateLimitError);
+    expect((err as RateLimitError).retryAfterSeconds).toBe(1);
+    expect(reads(t)).toHaveLength(3);
+    expect(sleeps).toEqual([1000, 1000]);
+  });
+
+  it('does not wait at all when Retry-After is longer than a call can afford', async () => {
+    const t = scriptedTransport([loginOk, () => tooMany('120')]);
+    const { client, sleeps } = backoff(t);
+    const err = await client.fetchHtml('/members/').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(RateLimitError);
+    expect((err as RateLimitError).retryAfterSeconds).toBe(120);
+    expect(reads(t)).toHaveLength(1);
+    expect(sleeps).toEqual([]);
+  });
+
+  it('never re-sends a write refused with a 429', async () => {
+    const t = scriptedTransport([loginOk, () => tooMany('1')]);
+    const { client, sleeps } = backoff(t);
+    const err = await client.write('/members/comment.asp', 'a=1').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(RateLimitError);
+    expect(t.calls.filter((c) => c.path === '/members/comment.asp')).toHaveLength(1);
+    expect(sleeps).toEqual([]);
+  });
+
+  it('never retries a 403', async () => {
+    const t = scriptedTransport([loginOk, () => ({ ...page(), status: 403, body: 'forbidden' })]);
+    const { client, sleeps } = backoff(t);
+    await expect(client.fetchHtml('/members/')).rejects.toThrow(/HTTP 403/);
+    expect(reads(t)).toHaveLength(1);
+    expect(sleeps).toEqual([]);
+  });
+
+  it('backs off in browser-session mode too', async () => {
+    const steps = [() => tooMany('2'), page];
+    const t = { ...scriptedTransport(steps), usesBrowserSession: true as const };
+    const { client, sleeps } = backoff(t);
+    await expect(client.fetchHtml('/members/')).resolves.toContain('dash');
+    expect(sleeps).toEqual([2000]);
+  });
+
+  it('never re-sends the password when the login is rate limited', async () => {
+    const t = scriptedTransport([() => tooMany('1'), page]);
+    const { client, sleeps } = backoff(t);
+    await expect(client.fetchHtml('/members/')).rejects.toThrow();
+    expect(t.calls.filter((c) => c.method === 'POST' && c.path.includes('login.asp'))).toHaveLength(1);
+    expect(sleeps).toEqual([]);
+  });
+
+  it('really waits when no sleep is injected', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = scriptedTransport([loginOk, () => tooMany('2'), page]);
+      const run = makeClient(t).fetchHtml('/members/');
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(reads(t)).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(run).resolves.toContain('dash');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
