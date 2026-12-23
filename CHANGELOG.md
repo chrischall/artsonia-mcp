@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.4.3](https://github.com/chrischall/artsonia-mcp/compare/v1.4.2...v1.4.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils to 3.17.1 ([#274](https://github.com/chrischall/artsonia-mcp/issues/274)) ([90a67df](https://github.com/chrischall/artsonia-mcp/commit/90a67dfb0c17a253a5c93d767f0709871780ba1b))
+* **deps:** bump the MCP SDK to 2.6.0 ([#275](https://github.com/chrischall/artsonia-mcp/issues/275)) ([37d1173](https://github.com/chrischall/artsonia-mcp/commit/37d1173037941f62ec4b260e52821d319df66936))
+
+
+### Documentation
+
+* **skills:** regenerate the setup section(s) of SKILL.md ([#271](https://github.com/chrischall/artsonia-mcp/issues/271)) ([75364f3](https://github.com/chrischall/artsonia-mcp/commit/75364f3ba63a4eb7686096ddbae6c3bff4c51ea5))
+
 ## [1.4.2](https://github.com/chrischall/artsonia-mcp/compare/v1.4.1...v1.4.2) (2026-12-21)
 
 
