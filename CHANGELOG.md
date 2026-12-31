@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.4](https://github.com/chrischall/artsonia-mcp/compare/v1.4.3...v1.4.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils to 3.17.2 and fetchproxy to 3.10.1 ([#282](https://github.com/chrischall/artsonia-mcp/issues/282)) ([26aab80](https://github.com/chrischall/artsonia-mcp/commit/26aab8053ffb190d8b065c272e87bf783ec23ae0))
+* **deps:** bump @fetchproxy/server from 3.9.0 to 3.10.0 in the production-dependencies group ([#277](https://github.com/chrischall/artsonia-mcp/issues/277)) ([f35f676](https://github.com/chrischall/artsonia-mcp/commit/f35f676d17d1c421a52b5dd2a3944a82f39f1fcb))
+
 ## [1.4.3](https://github.com/chrischall/artsonia-mcp/compare/v1.4.2...v1.4.3) (2026-12-23)
 
 
